@@ -1,1 +1,4 @@
-User-agent: * Allow: / Sitemap: https://ownerhirex.github.io/HireXConsultancy/sitemap.xml
+User-agent: *
+Allow: /
+
+Sitemap: https://www.hirexconsultant.com/sitemap.xml
