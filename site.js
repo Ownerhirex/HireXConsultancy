@@ -1,11 +1,11 @@
 /* HireX Consultancy: menu, phone action bar and enquiry forms. */
 (function () {
   var WHATSAPP = '918200438098';
-  var EMAIL = 'sales@hirexconsultant.com';
+  var EMAIL = 'info@hirexconsultant.com';
 
-  /* Form delivery. Leave empty to use FormSubmit. To switch to Web3Forms, get an access key
-     for EMAIL at web3forms.com and paste it between the quotes. The key is safe to publish. */
-  var WEB3FORMS_KEY = '';
+  /* Paste the Web3Forms access key between the quotes. Enquiries go to the email the key was made for.
+     While this is empty, the form opens the visitor's email app with the enquiry filled in. */
+  var ACCESS_KEY = '6c258bf9-4d6e-4b23-9b25-ff6bee20f2fb';
 
   /* Menu */
   var btn = document.querySelector('.menu-btn');
@@ -64,6 +64,12 @@
 
   function waLink(text) { return 'https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(text); }
 
+  function newTab(href, label) {
+    var a = document.createElement('a');
+    a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = label;
+    return a;
+  }
+
   /* Hero form: the role label follows the "I'm hiring / I want a job" switch */
   var quick = document.getElementById('quick');
   if (quick) {
@@ -75,11 +81,10 @@
     setSide();
   }
 
-  /* Both forms are emailed to EMAIL. With FormSubmit, the address must be activated once:
-     send a test enquiry from the live site, then click the link emailed to that inbox. */
+  /* Both forms are emailed through Web3Forms (see ACCESS_KEY above) */
   var MESSAGES = {
     Role: 'Enter a role.', Name: 'Enter your name.', Phone: 'Enter a 10-digit phone number.',
-    email: 'Enter a full email address.', 'Enquiry type': 'Choose one so we know how to help.',
+    Email: 'Enter a full email address.', 'Enquiry type': 'Choose one so we know how to help.',
     Message: 'Tell us about the role in a line or two.'
   };
   function valid(field) {
@@ -121,61 +126,49 @@
       var data = {};
       new FormData(form).forEach(function (v, k) { v = String(v).trim(); if (v) data[k] = v; });
       var text = Object.keys(data).filter(function (k) { return k[0] !== '_'; })
-        .map(function (k) { return (k === 'email' ? 'Email' : k) + ': ' + data[k]; }).join('\n');
-      data._subject = subjectFor(data);
-      if (data.email) data._replyto = data.email;
-      data['Received'] = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) + ' IST';
+        .map(function (k) { return k + ': ' + data[k]; }).join('\n');
+      var subject = encodeURIComponent(subjectFor(data)), body = encodeURIComponent(text);
+      var whatsapp = waLink('Hi HireX, I have an enquiry from your website.\n\n' + text);
+      var gmail = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + EMAIL + '&su=' + subject + '&body=' + body;
+
+      /* Shows a message followed by links to send the same details another way */
+      var note = function (before, failed) {
+        status.classList.toggle('failed', failed);
+        status.replaceChildren(before + ' ', newTab(gmail, 'Send with Gmail'), ' or ', newTab(whatsapp, 'send on WhatsApp'), '.');
+      };
+
+      if (!ACCESS_KEY) {
+        window.location.href = 'mailto:' + EMAIL + '?subject=' + subject + '&body=' + body;
+        note('Your email app should open with the enquiry ready. Press send there to reach us. Nothing opened?', false);
+        return;
+      }
 
       status.textContent = '';
       status.classList.remove('failed');
       button.disabled = true;
       button.textContent = 'Sending…';
-
-      var note = function (before, linkText, failed) {
-        var link = document.createElement('a');
-        link.href = waLink('Hi HireX, I have an enquiry from your website.\n\n' + text);
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.textContent = linkText;
-        status.classList.toggle('failed', failed);
-        status.replaceChildren(before + ' ', link, '.');
-      };
-      var slow = setTimeout(function () {
-        note('Still sending. This can take up to a minute. In a hurry?', 'Send it on WhatsApp', false);
-      }, 5000);
       var stop = new AbortController();
-      var timer = setTimeout(function () { stop.abort(); }, 90000);
+      var timer = setTimeout(function () { stop.abort(); }, 30000);
 
-      var url = 'https://formsubmit.co/ajax/' + EMAIL, body = data;
-      if (WEB3FORMS_KEY) {
-        url = 'https://api.web3forms.com/submit';
-        body = { access_key: WEB3FORMS_KEY, subject: data._subject, from_name: 'HireX website' };
-        if (data.email) body.replyto = data.email;
-        if (data._honey) body.botcheck = true;
-        Object.keys(data).forEach(function (k) { if (k[0] !== '_') body[k] = data[k]; });
-      }
+      var mail = { access_key: ACCESS_KEY, subject: subjectFor(data), from_name: 'HireX website' };
+      if (data._honey) mail.botcheck = true;
+      Object.keys(data).forEach(function (k) { if (k[0] !== '_' && k !== 'Email') mail[k] = data[k]; });
+      if (data.Email) { mail.email = data.Email; mail.replyto = data.Email; }
+      mail.Received = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) + ' IST';
 
-      fetch(url, {
+      fetch('https://api.web3forms.com/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(mail),
         signal: stop.signal
-      }).then(function (res) {
-        return res.json().then(function (out) {
-          if (!res.ok || String(out.success) !== 'true') throw new Error(out.message || 'Not delivered');
-        });
-      }).then(function () {
-        clearTimeout(slow);
+      }).then(function (res) { return res.json(); }).then(function (out) {
+        if (out.success !== true) throw new Error(out.message || 'Not delivered');
         form.classList.add('is-sent');
-        status.classList.remove('failed');
         status.textContent = 'Enquiry sent. Thank you, ' + data.Name + '. We’ll reply within one business day.';
         form.scrollIntoView({ block: 'center' });
       }).catch(function (err) {
-        clearTimeout(slow);
-        console.warn('Enquiry not delivered:', err.message);
-        if (/activ/i.test(err.message)) note('Email enquiries are not switched on yet.', 'Send it on WhatsApp', true);
-        else if (err.name === 'AbortError') note('We could not confirm that your enquiry was sent. To be sure,', 'send it on WhatsApp', true);
-        else note('Your enquiry was not sent. Try again, or', 'send it on WhatsApp', true);
+        console.warn('Enquiry not confirmed:', err.message);
+        note('We could not confirm that your enquiry was sent. To be sure:', true);
       }).finally(function () {
         clearTimeout(timer);
         button.disabled = false;
