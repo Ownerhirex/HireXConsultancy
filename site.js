@@ -3,6 +3,10 @@
   var WHATSAPP = '918200438098';
   var EMAIL = 'sales@hirexconsultant.com';
 
+  /* Form delivery. Leave empty to use FormSubmit. To switch to Web3Forms, get an access key
+     for EMAIL at web3forms.com and paste it between the quotes. The key is safe to publish. */
+  var WEB3FORMS_KEY = '';
+
   /* Menu */
   var btn = document.querySelector('.menu-btn');
   var nav = document.getElementById('site-nav');
@@ -71,8 +75,8 @@
     setSide();
   }
 
-  /* Both forms are emailed to EMAIL by formsubmit.co. The address must be activated once:
-     send a test enquiry from the live site, then click the link FormSubmit emails to that inbox. */
+  /* Both forms are emailed to EMAIL. With FormSubmit, the address must be activated once:
+     send a test enquiry from the live site, then click the link emailed to that inbox. */
   var MESSAGES = {
     Role: 'Enter a role.', Name: 'Enter your name.', Phone: 'Enter a 10-digit phone number.',
     email: 'Enter a full email address.', 'Enquiry type': 'Choose one so we know how to help.',
@@ -126,32 +130,52 @@
       status.classList.remove('failed');
       button.disabled = true;
       button.textContent = 'Sending…';
-      var stop = new AbortController();
-      var timer = setTimeout(function () { stop.abort(); }, 20000);
 
-      fetch('https://formsubmit.co/ajax/' + EMAIL, {
+      var note = function (before, linkText, failed) {
+        var link = document.createElement('a');
+        link.href = waLink('Hi HireX, I have an enquiry from your website.\n\n' + text);
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = linkText;
+        status.classList.toggle('failed', failed);
+        status.replaceChildren(before + ' ', link, '.');
+      };
+      var slow = setTimeout(function () {
+        note('Still sending. This can take up to a minute. In a hurry?', 'Send it on WhatsApp', false);
+      }, 5000);
+      var stop = new AbortController();
+      var timer = setTimeout(function () { stop.abort(); }, 90000);
+
+      var url = 'https://formsubmit.co/ajax/' + EMAIL, body = data;
+      if (WEB3FORMS_KEY) {
+        url = 'https://api.web3forms.com/submit';
+        body = { access_key: WEB3FORMS_KEY, subject: data._subject, from_name: 'HireX website' };
+        if (data.email) body.replyto = data.email;
+        if (data._honey) body.botcheck = true;
+        Object.keys(data).forEach(function (k) { if (k[0] !== '_') body[k] = data[k]; });
+      }
+
+      fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify(body),
         signal: stop.signal
       }).then(function (res) {
         return res.json().then(function (out) {
           if (!res.ok || String(out.success) !== 'true') throw new Error(out.message || 'Not delivered');
         });
       }).then(function () {
+        clearTimeout(slow);
         form.classList.add('is-sent');
+        status.classList.remove('failed');
         status.textContent = 'Enquiry sent. Thank you, ' + data.Name + '. We’ll reply within one business day.';
         form.scrollIntoView({ block: 'center' });
       }).catch(function (err) {
+        clearTimeout(slow);
         console.warn('Enquiry not delivered:', err.message);
-        status.classList.add('failed');
-        status.textContent = 'Your enquiry was not sent. Try again, or ';
-        var link = document.createElement('a');
-        link.href = waLink('Hi HireX, I have an enquiry from your website.\n\n' + text);
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.textContent = 'send it on WhatsApp';
-        status.append(link, '.');
+        if (/activ/i.test(err.message)) note('Email enquiries are not switched on yet.', 'Send it on WhatsApp', true);
+        else if (err.name === 'AbortError') note('We could not confirm that your enquiry was sent. To be sure,', 'send it on WhatsApp', true);
+        else note('Your enquiry was not sent. Try again, or', 'send it on WhatsApp', true);
       }).finally(function () {
         clearTimeout(timer);
         button.disabled = false;
